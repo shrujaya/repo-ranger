@@ -262,12 +262,33 @@ async def webhook_handler(
                 repo_name = event["repository"]["name"]
                 pr_number = event["pull_request"]["number"]
                 token = await auth.get_installation_token(installation_id)
-                
-                await trigger_workflow_dispatch(
-                    token, owner, repo_name, "ai-bot.yml", "main",
-                    inputs={"task": "review", "target_number": str(pr_number)},
-                )
-                messages.append(f"Triggered AI review worker for PR #{pr_number}")
+                default_branch = await auth.get_default_branch(token, owner, repo_name)
+
+                try:
+                    await trigger_workflow_dispatch(
+                        token, owner, repo_name, "ai-bot.yml", default_branch,
+                        inputs={"task": "review", "target_number": str(pr_number)},
+                    )
+                    messages.append(f"Triggered AI review worker for PR #{pr_number}")
+                except Exception as dispatch_err:
+                    err_str = str(dispatch_err)
+                    if "404" in err_str or "422" in err_str:
+                        comment = (
+                            "👋 **RepoRanger here!** I tried to review this PR but my workflow isn't set up in this repo yet.\n\n"
+                            "**To enable AI code reviews:**\n"
+                            "1. Merge the **🤖 Setup: Initialize RepoRanger** PR (if open), or check that `.github/workflows/ai-bot.yml` exists on your default branch.\n"
+                            "2. Add `GROQ_API_KEY` to this repository's [Secrets](../../settings/secrets/actions).\n\n"
+                            "Once done, re-open this PR or push a new commit to trigger a review."
+                        )
+                    else:
+                        comment = (
+                            f"⚠️ **RepoRanger** – failed to trigger the AI review workflow.\n\n"
+                            f"Error: `{err_str}`\n\n"
+                            "If this keeps happening, the RepoRanger GitHub App may need `Actions: write` permission. "
+                            "Contact your repo admin."
+                        )
+                    await auth.create_issue_comment(token, owner, repo_name, pr_number, comment)
+                    messages.append(f"Dispatch failed for PR #{pr_number}: {err_str}")
 
         # --- Issue opened → keyword parser ---
         elif "issue" in event and action == "opened" and "pull_request" not in event.get("issue", {}):

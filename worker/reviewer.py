@@ -17,6 +17,8 @@ async def run_review(pr_number: int, repo_full_name: str, github_token: str, gro
             f"https://api.github.com/repos/{repo_full_name}/pulls/{pr_number}",
             headers=headers
         )
+        if response.status_code != 200:
+            raise Exception(f"Failed to fetch PR diff ({response.status_code}): {response.text}")
         diff_text = response.text
 
     # 2. Get AI Review
